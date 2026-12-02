@@ -1,11 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { MagnifyingGlass, Package, WarningCircle } from '@phosphor-icons/react';
+import React, { useEffect, useState } from 'react';
+import { Package, WarningCircle } from '@phosphor-icons/react';
 import { fetchRelatorioProdutoIndividual } from '../services/dashboardService';
 import type {
   ProdutoCatalogoItem,
   RelatorioProdutoIndividual,
   Setor,
-  TopProduto,
 } from '../types/dashboard';
 import { formatCurrency, formatNumber } from '../utils/formatters';
 
@@ -13,7 +12,6 @@ interface ConsultaProdutoCardProps {
   setor: Setor;
   dataInicio: string;
   dataFim: string;
-  topProdutos: TopProduto[];
   produtosCatalogo: ProdutoCatalogoItem[];
   selectedProdutoId?: number | null;
 }
@@ -22,23 +20,13 @@ export const ConsultaProdutoCard: React.FC<ConsultaProdutoCardProps> = ({
   setor,
   dataInicio,
   dataFim,
-  topProdutos,
   produtosCatalogo,
   selectedProdutoId,
 }) => {
-  const [searchTerm, setSearchTerm] = useState('');
   const [produtoIdSelecionado, setProdutoIdSelecionado] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resultado, setResultado] = useState<RelatorioProdutoIndividual | null>(null);
-
-  const filteredProdutos = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
-    if (!q) return produtosCatalogo;
-    return produtosCatalogo.filter(
-      (p) => p.nome.toLowerCase().includes(q) || String(p.id).includes(q)
-    );
-  }, [produtosCatalogo, searchTerm]);
 
   const runLookup = async (idToFetch: number) => {
     if (!idToFetch || idToFetch <= 0) return;
@@ -92,82 +80,33 @@ export const ConsultaProdutoCard: React.FC<ConsultaProdutoCardProps> = ({
           <div>
             <h2 className="card-title">Relatório Individual de Produto</h2>
             <p className="card-subtitle">
-              Busque e selecione um produto pelo nome ({produtosCatalogo.length} disponíveis)
+              Selecione um produto na lista ({produtosCatalogo.length} disponíveis)
             </p>
           </div>
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 12 }}>
-        <div style={{ position: 'relative' }}>
-          <MagnifyingGlass
-            size={18}
-            weight="bold"
-            style={{
-              position: 'absolute',
-              left: 12,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--gray-500)',
-              pointerEvents: 'none',
-            }}
-          />
-          <input
-            type="search"
-            className="input-control"
-            style={{ paddingLeft: 38 }}
-            placeholder="Filtrar produto pelo nome..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            aria-label="Filtrar produto pelo nome"
-          />
-        </div>
-
-        <select
-          className="select-control"
-          value={produtoIdSelecionado}
-          onChange={handleSelectChange}
-          disabled={loading || produtosCatalogo.length === 0}
-          aria-label="Selecionar produto"
-        >
-          <option value="">
-            {produtosCatalogo.length === 0
-              ? 'Nenhum produto encontrado no período'
-              : `Selecione um produto (${filteredProdutos.length})`}
+      <select
+        className="select-control"
+        style={{ marginBottom: 12 }}
+        value={produtoIdSelecionado}
+        onChange={handleSelectChange}
+        disabled={loading || produtosCatalogo.length === 0}
+        aria-label="Selecionar produto"
+      >
+        <option value="">
+          {produtosCatalogo.length === 0
+            ? 'Nenhum produto encontrado no período'
+            : `Selecione um produto (${produtosCatalogo.length})`}
+        </option>
+        {produtosCatalogo.map((prod) => (
+          <option key={prod.id} value={prod.id}>
+            {prod.nome} (#{prod.id})
           </option>
-          {filteredProdutos.map((prod) => (
-            <option key={prod.id} value={prod.id}>
-              {prod.nome} (#{prod.id})
-            </option>
-          ))}
-        </select>
-      </div>
+        ))}
+      </select>
 
-      {topProdutos.length > 0 && (
-        <div className="chip-scroll" style={{ marginBottom: 12 }}>
-          {topProdutos.slice(0, 6).map((p) =>
-            p.produtoId > 0 ? (
-              <button
-                key={p.produtoId}
-                type="button"
-                className={`chip-btn ${
-                  Number(produtoIdSelecionado) === p.produtoId ? 'active' : ''
-                }`}
-                onClick={() => {
-                  setProdutoIdSelecionado(String(p.produtoId));
-                  void runLookup(p.produtoId);
-                }}
-              >
-                {p.nome.slice(0, 22)}
-              </button>
-            ) : null
-          )}
-        </div>
-      )}
-
-      {loading && (
-        <div className="skeleton" style={{ height: 76, marginTop: 8 }} />
-      )}
+      {loading && <div className="skeleton" style={{ height: 76, marginTop: 8 }} />}
 
       {error && (
         <div className="alert-banner alert-error" style={{ marginBottom: 0 }}>
