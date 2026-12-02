@@ -76,6 +76,11 @@ export interface TopProduto {
   totalVendido: number;
 }
 
+export interface ProdutoCatalogoItem {
+  id: number;
+  nome: string;
+}
+
 export interface MixSegmento {
   segmento: string;
   quantidade: number;
@@ -182,6 +187,7 @@ export interface DashboardData {
   rankingVendedores: RankingVendedor[];
   pedidosPorVendedor: PedidosPorVendedorItem[];
   topProdutos: TopProduto[];
+  produtosCatalogo: ProdutoCatalogoItem[];
   mixSegmentos: MixSegmento[];
   avisosParciais: string[];
 }

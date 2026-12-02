@@ -253,6 +253,7 @@ export const DashboardPage: React.FC = () => {
               dataInicio={dateRange.dataInicio}
               dataFim={dateRange.dataFim}
               topProdutos={data.topProdutos}
+              produtosCatalogo={data.produtosCatalogo}
               selectedProdutoId={selectedProdutoId}
             />
           </div>

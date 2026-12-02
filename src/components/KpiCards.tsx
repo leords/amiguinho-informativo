@@ -2,7 +2,6 @@ import React from 'react';
 import {
   ArrowUUpLeft,
   CurrencyDollar,
-  Percent,
   Receipt,
   ShoppingBag,
   Tag,
@@ -61,22 +60,6 @@ export const KpiCards: React.FC<KpiCardsProps> = ({ data, setor }) => {
         </div>
         <div className="kpi-value">{formatCurrency(data.ticketMedio)}</div>
         <div className="kpi-meta">Por pedido</div>
-      </article>
-
-      {/* Lucro Estimado & Margem */}
-      <article className="kpi-card">
-        <div className="kpi-top">
-          <span className="kpi-label">Lucro Estimado</span>
-          <div className="kpi-icon" style={{ background: 'var(--green-light)', color: 'var(--green)' }}>
-            <Percent size={20} weight="duotone" />
-          </div>
-        </div>
-        <div className="kpi-value" style={{ color: 'var(--green)' }}>
-          {formatCurrency(data.lucroEstimado)}
-        </div>
-        <div className="kpi-meta">
-          <span className="badge badge-green">Margem {formatPercent(data.margemPercentual)}</span>
-        </div>
       </article>
 
       {/* Descontos Concedidos */}

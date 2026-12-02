@@ -7,6 +7,7 @@ import type {
   Pedido,
   PedidosPorVendedorItem,
   PontoTemporal,
+  ProdutoCatalogoItem,
   RankingVendedor,
   RelatorioDevolucoes,
   RelatorioProdutoIndividual,
@@ -34,17 +35,74 @@ export interface DashboardFilters {
   vendedor?: string;
 }
 
+function unwrapObject(data: unknown): Record<string, unknown> | null {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const obj = data as Record<string, unknown>;
+  if (obj.resultado && typeof obj.resultado === 'object' && !Array.isArray(obj.resultado)) {
+    return obj.resultado as Record<string, unknown>;
+  }
+  if (obj.dados && typeof obj.dados === 'object' && !Array.isArray(obj.dados)) {
+    return obj.dados as Record<string, unknown>;
+  }
+  return obj;
+}
+
 function unwrapArray<T>(data: unknown): T[] {
   if (Array.isArray(data)) return data as T[];
   if (data && typeof data === 'object') {
     const obj = data as Record<string, unknown>;
-    if (Array.isArray(obj.resultado)) return obj.resultado as T[];
-    if (Array.isArray(obj.dados)) return obj.dados as T[];
-    if (Array.isArray(obj.data)) return obj.data as T[];
-    if (Array.isArray(obj.pedidos)) return obj.pedidos as T[];
-    if (Array.isArray(obj.produtos)) return obj.produtos as T[];
+    const candidateKeys = [
+      'resultado',
+      'dados',
+      'data',
+      'pedidos',
+      'produtos',
+      'topProdutos',
+      'itens',
+      'ranking',
+      'dias',
+      'intervalo',
+      'series',
+      'vendasPorDia',
+      'porVendedor',
+      'lista',
+      'rows',
+    ];
+    for (const key of candidateKeys) {
+      if (Array.isArray(obj[key])) return obj[key] as T[];
+    }
+    if (obj.resultado && typeof obj.resultado === 'object') {
+      const nested = unwrapArray<T>(obj.resultado);
+      if (nested.length > 0) return nested;
+    }
+    if (obj.dados && typeof obj.dados === 'object') {
+      const nested = unwrapArray<T>(obj.dados);
+      if (nested.length > 0) return nested;
+    }
+    for (const val of Object.values(obj)) {
+      if (Array.isArray(val)) return val as T[];
+    }
   }
   return [];
+}
+
+function getBrasiliaDateKey(dateStr: string): string {
+  if (!dateStr) return '';
+  const date = new Date(dateStr);
+  if (Number.isNaN(date.getTime())) {
+    return dateStr.split('T')[0];
+  }
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+    return parts;
+  } catch {
+    return dateStr.split('T')[0];
+  }
 }
 
 function buildParams(filters: DashboardFilters, includeVendedor = true): Record<string, string> {
@@ -155,8 +213,13 @@ async function fetchTotalVendasSetor(
   const data = res.data;
   if (typeof data === 'number') return data;
   if (data && typeof data === 'object') {
-    const obj = data as Record<string, unknown>;
-    return toNumber(obj.totalVendas ?? obj.total ?? obj.resultado, 0);
+    const raw = data as Record<string, unknown>;
+    if (typeof raw.resultado === 'number') return raw.resultado;
+    const obj = unwrapObject(data) ?? raw;
+    return toNumber(
+      obj.totalVendas ?? obj.total ?? obj.valorTotal ?? obj.faturamento ?? obj.valor ?? obj.resultado,
+      0
+    );
   }
   return 0;
 }
@@ -169,8 +232,13 @@ async function fetchTicketMedioSetor(
   const data = res.data;
   if (typeof data === 'number') return data;
   if (data && typeof data === 'object') {
-    const obj = data as Record<string, unknown>;
-    return toNumber(obj.ticketMedio ?? obj.resultado ?? obj.media, 0);
+    const raw = data as Record<string, unknown>;
+    if (typeof raw.resultado === 'number') return raw.resultado;
+    const obj = unwrapObject(data) ?? raw;
+    return toNumber(
+      obj.ticketMedio ?? obj.media ?? obj.valor ?? obj.resultado,
+      0
+    );
   }
   return 0;
 }
@@ -182,28 +250,38 @@ async function fetchQuantidadePedidosSetor(
   const res = await api.get(`/quantidade-pedidos/${setor}`, { params });
   const data = res.data;
 
+  if (typeof data === 'number') {
+    return { totalPedidos: data, porVendedor: [] };
+  }
+
   if (Array.isArray(data)) {
     const porVendedor = data.map((item: Record<string, unknown>) => ({
       vendedor: String(item.vendedor || item.nomeUsuario || item.nome || 'Sem vendedor'),
-      quantidade: toNumber(item.quantidade ?? item.totalPedidos, 0),
-      total: toNumber(item.total ?? item.totalVendido, 0),
+      quantidade: toNumber(item.quantidade ?? item.totalPedidos ?? item.qtd ?? item.count, 0),
+      total: toNumber(item.total ?? item.totalVendido ?? item.valorTotal, 0),
     }));
     const totalPedidos = porVendedor.reduce((acc, cur) => acc + cur.quantidade, 0);
     return { totalPedidos, porVendedor };
   }
 
   if (data && typeof data === 'object') {
-    const obj = data as Record<string, unknown>;
-    const arr = unwrapArray<Record<string, unknown>>(obj.porVendedor ?? obj.resultado);
+    const raw = data as Record<string, unknown>;
+    if (typeof raw.resultado === 'number') {
+      return { totalPedidos: raw.resultado, porVendedor: [] };
+    }
+    const obj = unwrapObject(data) ?? raw;
+    const arr = unwrapArray<Record<string, unknown>>(obj);
     const porVendedor = arr.map((item) => ({
       vendedor: String(item.vendedor || item.nomeUsuario || item.nome || 'Sem vendedor'),
-      quantidade: toNumber(item.quantidade ?? item.totalPedidos, 0),
-      total: toNumber(item.total ?? item.totalVendido, 0),
+      quantidade: toNumber(item.quantidade ?? item.totalPedidos ?? item.qtd ?? item.count, 0),
+      total: toNumber(item.total ?? item.totalVendido ?? item.valorTotal, 0),
     }));
-    const totalPedidos =
-      toNumber(obj.totalPedidos ?? obj.quantidade ?? obj.total, 0) ||
-      porVendedor.reduce((acc, cur) => acc + cur.quantidade, 0);
-    return { totalPedidos, porVendedor };
+    const directTotal = toNumber(
+      obj.totalPedidos ?? obj.quantidade ?? obj.qtdPedidos ?? obj.total ?? obj.count ?? obj.pedidos,
+      0
+    );
+    const sumArr = porVendedor.reduce((acc, cur) => acc + cur.quantidade, 0);
+    return { totalPedidos: directTotal || sumArr, porVendedor };
   }
 
   return { totalPedidos: 0, porVendedor: [] };
@@ -215,15 +293,59 @@ async function fetchEvolucaoSetor(
 ): Promise<PontoTemporal[]> {
   const res = await api.get(`/intervalo-temporal/${setor}`, { params });
   const list = unwrapArray<Record<string, unknown>>(res.data);
-  return list.map((item) => {
-    const dataStr = String(item.data || item.dia || '').split('T')[0];
-    return {
-      data: dataStr,
-      label: formatShortDate(dataStr),
-      totalVendas: toNumber(item.totalVendas ?? item.total, 0),
-      quantidadePedidos: toNumber(item.quantidadePedidos ?? item.quantidade, 0),
-    };
-  });
+
+  if (list.length > 0) {
+    return list
+      .map((item) => {
+        const rawDate = String(item.data || item.dia || item.date || item.dataVenda || '');
+        const dataStr = rawDate.split('T')[0];
+        return {
+          data: dataStr,
+          label: formatShortDate(dataStr),
+          totalVendas: toNumber(
+            item.totalVendas ?? item.total ?? item.valorTotal ?? item.faturamento ?? item.valor,
+            0
+          ),
+          quantidadePedidos: toNumber(
+            item.quantidadePedidos ?? item.quantidade ?? item.qtdPedidos ?? item.pedidos ?? item.count,
+            0
+          ),
+        };
+      })
+      .filter((p) => Boolean(p.data));
+  }
+
+  // Fallback for date-keyed object maps: { "2026-12-01": 1500 } or { "2026-12-01": { total, quantidade } }
+  const obj = unwrapObject(res.data);
+  if (obj) {
+    const points: PontoTemporal[] = [];
+    for (const [key, val] of Object.entries(obj)) {
+      if (!/^\d{4}-\d{2}-\d{2}/.test(key)) continue;
+      const dataStr = key.split('T')[0];
+      if (typeof val === 'number') {
+        points.push({
+          data: dataStr,
+          label: formatShortDate(dataStr),
+          totalVendas: val,
+          quantidadePedidos: 0,
+        });
+      } else if (val && typeof val === 'object') {
+        const vObj = val as Record<string, unknown>;
+        points.push({
+          data: dataStr,
+          label: formatShortDate(dataStr),
+          totalVendas: toNumber(vObj.totalVendas ?? vObj.total ?? vObj.valorTotal ?? vObj.valor, 0),
+          quantidadePedidos: toNumber(
+            vObj.quantidadePedidos ?? vObj.quantidade ?? vObj.pedidos,
+            0
+          ),
+        });
+      }
+    }
+    return points;
+  }
+
+  return [];
 }
 
 async function fetchTopProdutosSetor(
@@ -232,12 +354,30 @@ async function fetchTopProdutosSetor(
 ): Promise<TopProduto[]> {
   const res = await api.get(`/top-produtos/${setor}`, { params });
   const list = unwrapArray<Record<string, unknown>>(res.data);
-  return list.map((item) => ({
-    produtoId: toNumber(item.produtoId ?? item.id, 0),
-    nome: String(item.nome || item.produto || 'Produto'),
-    quantidade: toNumber(item.quantidade ?? item.qtd, 0),
-    totalVendido: toNumber(item.totalVendido ?? item.total, 0),
-  }));
+  return list.map((item) => {
+    const nestedProd =
+      item.produto && typeof item.produto === 'object'
+        ? (item.produto as Record<string, unknown>)
+        : null;
+    const nome = String(
+      item.nome ||
+        item.nomeProduto ||
+        item.descricao ||
+        nestedProd?.nome ||
+        (typeof item.produto === 'string' ? item.produto : '') ||
+        'Produto'
+    );
+    const produtoId = toNumber(item.produtoId ?? item.id ?? nestedProd?.id, 0);
+    return {
+      produtoId,
+      nome,
+      quantidade: toNumber(item.quantidade ?? item.qtd ?? item.qtdVendida ?? item.totalQuantidade, 0),
+      totalVendido: toNumber(
+        item.totalVendido ?? item.total ?? item.valorTotal ?? item.faturamento ?? item.totalVendas,
+        0
+      ),
+    };
+  });
 }
 
 async function fetchMixProdutosSetor(
@@ -433,17 +573,19 @@ export async function fetchDashboardData(filters: DashboardFilters): Promise<Das
     const pFallback = pedidosPorSetorMap.get(setor) || { total: 0, qtd: 0 };
 
     const setorVendas =
-      vRes.status === 'fulfilled' ? vRes.value : pFallback.total;
+      vRes.status === 'fulfilled' && vRes.value > 0 ? vRes.value : pFallback.total;
     const setorQtd =
-      qRes.status === 'fulfilled' ? qRes.value.totalPedidos : pFallback.qtd;
+      qRes.status === 'fulfilled' && qRes.value.totalPedidos > 0
+        ? qRes.value.totalPedidos
+        : pFallback.qtd;
 
     totalVendas += setorVendas;
     totalPedidos += setorQtd;
 
     // Update vendasPorSetor with authoritative endpoint values when available
     pedidosPorSetorMap.set(setor, {
-      total: setorVendas || pFallback.total,
-      qtd: setorQtd || pFallback.qtd,
+      total: setorVendas,
+      qtd: setorQtd,
     });
   });
 
@@ -480,7 +622,7 @@ export async function fetchDashboardData(filters: DashboardFilters): Promise<Das
     (a, b) => b.quantidade - a.quantidade
   );
 
-  // 4. Evolução Diária
+  // 4. Evolução Diária (com fallback automático a partir de /buscar-pedidos)
   const evolucaoMap = new Map<string, PontoTemporal>();
   evolucaoResults.forEach((res) => {
     if (res.status === 'fulfilled') {
@@ -498,11 +640,26 @@ export async function fetchDashboardData(filters: DashboardFilters): Promise<Das
       });
     }
   });
+  if (evolucaoMap.size === 0 && todosPedidosValidos.length > 0) {
+    todosPedidosValidos.forEach((p) => {
+      const dateKey = getBrasiliaDateKey(p.data);
+      if (!dateKey) return;
+      const existing = evolucaoMap.get(dateKey) || {
+        data: dateKey,
+        label: formatShortDate(dateKey),
+        totalVendas: 0,
+        quantidadePedidos: 0,
+      };
+      existing.totalVendas += getPedidoTotal(p);
+      existing.quantidadePedidos += 1;
+      evolucaoMap.set(dateKey, existing);
+    });
+  }
   const evolucaoDiaria = Array.from(evolucaoMap.values()).sort((a, b) =>
     a.data.localeCompare(b.data)
   );
 
-  // 5. Top Produtos
+  // 5. Top Produtos (com fallback automático a partir dos itens de /buscar-pedidos)
   const topProdMap = new Map<string, TopProduto>();
   topProdutosResults.forEach((res) => {
     if (res.status === 'fulfilled') {
@@ -520,9 +677,52 @@ export async function fetchDashboardData(filters: DashboardFilters): Promise<Das
       });
     }
   });
+  if (topProdMap.size === 0 && todosPedidosValidos.length > 0) {
+    todosPedidosValidos.forEach((p) => {
+      if (!Array.isArray(p.itens)) return;
+      p.itens.forEach((item) => {
+        const prodId = toNumber(item.produtoId ?? item.produto?.id, 0);
+        const prodNome = item.produto?.nome || `Produto #${prodId || '?'}`;
+        const key = prodId ? `id:${prodId}` : `name:${prodNome}`;
+        const qtd = toNumber(item.quantidade, 0);
+        const totalItem =
+          toNumber(item.valorTotal, 0) || qtd * toNumber(item.valorUnit, 0);
+        const existing = topProdMap.get(key) || {
+          produtoId: prodId,
+          nome: prodNome,
+          quantidade: 0,
+          totalVendido: 0,
+        };
+        existing.quantidade += qtd;
+        existing.totalVendido += totalItem;
+        topProdMap.set(key, existing);
+      });
+    });
+  }
   const topProdutos = Array.from(topProdMap.values())
     .sort((a, b) => b.totalVendido - a.totalVendido)
     .slice(0, 15);
+
+  // Catálogo completo de produtos vendidos no período (para dropdown por nome)
+  const catalogoMap = new Map<number, string>();
+  topProdMap.forEach((p) => {
+    if (p.produtoId > 0 && p.nome) {
+      catalogoMap.set(p.produtoId, p.nome);
+    }
+  });
+  todosPedidosValidos.forEach((p) => {
+    if (!Array.isArray(p.itens)) return;
+    p.itens.forEach((item) => {
+      const id = toNumber(item.produtoId ?? item.produto?.id, 0);
+      const nome = item.produto?.nome?.trim();
+      if (id > 0 && nome && !catalogoMap.has(id)) {
+        catalogoMap.set(id, nome);
+      }
+    });
+  });
+  const produtosCatalogo: ProdutoCatalogoItem[] = Array.from(catalogoMap.entries())
+    .map(([id, nome]) => ({ id, nome }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 
   // 6. Mix de Produtos por Segmento
   const mixMap = new Map<string, { quantidade: number; total: number }>();
@@ -775,6 +975,7 @@ export async function fetchDashboardData(filters: DashboardFilters): Promise<Das
     rankingVendedores,
     pedidosPorVendedor,
     topProdutos,
+    produtosCatalogo,
     mixSegmentos,
     avisosParciais,
   };
