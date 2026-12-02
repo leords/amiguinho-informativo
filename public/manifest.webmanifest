@@ -1,0 +1,19 @@
+{
+  "name": "Amiguinho Informativo",
+  "short_name": "Amiguinho",
+  "description": "Amiguinho Informativo — Painel Executivo Mobile da Amigão Distribuidora de Bebidas LTDA",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f4f6f9",
+  "theme_color": "#ff8c00",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
